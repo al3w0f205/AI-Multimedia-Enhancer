@@ -7,6 +7,7 @@ class TestAudioProcessor:
     def test_is_video_file(self):
         processor = AudioProcessor()
         assert processor.is_video_file("test.mp4") is True
+        assert processor.is_video_file("test.m4a.mp4") is False
         assert processor.is_video_file("test.mp3") is False
 
     @patch("src.audio_processor.AudioProcessor._apply_deepfilternet")

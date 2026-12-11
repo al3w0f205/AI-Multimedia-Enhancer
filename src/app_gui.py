@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from src.audio_processor import AudioProcessor
+from src.transcriber import MediaTranscriber
 
 # Modo y Tema por defecto
 ctk.set_appearance_mode("Dark")
@@ -23,10 +24,11 @@ class AppGUI(ctk.CTk):
         super().__init__()
 
         self.title("AI Multimedia Enhancer")
-        self.geometry("850x500")
+        self.geometry("850x560")
         self.resizable(False, False)
 
         self.audio_processor = AudioProcessor()
+        self.transcriber = MediaTranscriber()
         self.selected_files: tuple = ()
         self.preview_thread: threading.Thread | None = None
         self.is_previewing = False
@@ -148,7 +150,30 @@ class AppGUI(ctk.CTk):
             values=["WAV (Sin pérdida)", "MP3 (Comprimido)", "FLAC (Fidelidad)"],
             corner_radius=10, height=28
         )
-        self.audio_format_menu.pack(pady=(0, 15), padx=20, fill="x")
+        self.audio_format_menu.pack(pady=(0, 10), padx=20, fill="x")
+
+        # Transcripción local con Whisper
+        self.transcribe_var = ctk.BooleanVar(value=False)
+        self.transcribe_check = ctk.CTkCheckBox(
+            self.audio_frame,
+            text="Transcribir a SRT + MD (Whisper IA)",
+            variable=self.transcribe_var,
+            command=self._toggle_transcribe_options,
+            font=ctk.CTkFont(size=12),
+            corner_radius=5,
+        )
+        self.transcribe_check.pack(pady=(2, 4), anchor="w", padx=25)
+
+        self.whisper_model_var = ctk.StringVar(value="turbo")
+        self.whisper_model_menu = ctk.CTkOptionMenu(
+            self.audio_frame,
+            variable=self.whisper_model_var,
+            values=MediaTranscriber.MODEL_SIZES,
+            state="disabled",
+            corner_radius=10,
+            height=28,
+        )
+        self.whisper_model_menu.pack(pady=(0, 12), padx=20, fill="x")
 
     def _build_video_section(self) -> None:
         self.video_frame.grid_columnconfigure(0, weight=1)
@@ -221,6 +246,10 @@ class AppGUI(ctk.CTk):
     def _on_gain_change(self, value: float) -> None:
         self.gain_label.configure(text=f"Ganancia de Voz: +{value:.1f} dB")
 
+    def _toggle_transcribe_options(self) -> None:
+        state = "normal" if self.transcribe_var.get() else "disabled"
+        self.whisper_model_menu.configure(state=state)
+
     def _toggle_video_options(self) -> None:
         state = "normal" if self.enhance_video_var.get() else "disabled"
         self.video_resolution_menu.configure(state=state)
@@ -231,7 +260,7 @@ class AppGUI(ctk.CTk):
 
     def _select_file(self) -> None:
         filetypes = [
-            ("Archivos Multimedia", "*.mp4 *.mkv *.mov *.avi *.mp3 *.wav *.flac *.aac *.ogg"),
+            ("Archivos Multimedia", "*.mp4 *.mkv *.mov *.avi *.mp3 *.wav *.flac *.aac *.ogg *.m4a *.opus *.wma"),
             ("Todos los archivos", "*.*")
         ]
         file_paths = filedialog.askopenfilenames(title="Selecciona los archivos", filetypes=filetypes)
@@ -427,6 +456,16 @@ class AppGUI(ctk.CTk):
                     video_fps=raw_fps,
                     cancel_check=cancel_fn
                 )
+
+                if self.transcribe_var.get():
+                    self.after(0, lambda lbl=f"Transcribiendo {i+1}/{total}: {os.path.basename(input_file)[:15]}...": self.status_label.configure(text=lbl))
+                    self.transcriber.transcribe_file(
+                        input_file,
+                        output_dir=os.path.dirname(input_file),
+                        model_size=self.whisper_model_var.get(),
+                        language="es",
+                        cancel_check=cancel_fn,
+                    )
 
                 # Reportar 100% de este archivo al finalizar
                 self.after(0, lambda idx=i: self.progress_bar.set((idx + 1) / total))

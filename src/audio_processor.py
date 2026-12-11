@@ -1,12 +1,15 @@
 import os
 import subprocess
+from dataclasses import dataclass
 import imageio_ffmpeg
+import numpy as np
+import soundfile as sf
 import torch
 import sounddevice as sd
 import torchaudio.functional as F
 from typing import Optional
 
-# Corrección de compatibilidad para versiones modernas de torchaudio (2.2+)
+# Corrección de compatibilidad para versiones modernas de torchaudio (2.2+ y 2.9+)
 import sys
 import torchaudio
 try:
@@ -21,10 +24,49 @@ except ImportError:
         dummy_module.AudioMetaData = torchaudio.AudioMetaData
     else:
         # Fallback genérico
+        @dataclass
         class DummyMetadata:
-            pass
+            sample_rate: int = 48000
+            num_frames: int = 0
+            num_channels: int = 1
+            bits_per_sample: int = 16
+            encoding: str = "PCM_S"
         dummy_module.AudioMetaData = DummyMetadata
     sys.modules["torchaudio.backend.common"] = dummy_module
+
+if not hasattr(torchaudio, "info"):
+    @dataclass
+    class _AudioMetaData:
+        sample_rate: int
+        num_frames: int
+        num_channels: int
+        bits_per_sample: int = 16
+        encoding: str = "PCM_S"
+
+    def _ta_info(file, **kwargs):
+        info = sf.info(file)
+        return _AudioMetaData(
+            sample_rate=info.samplerate,
+            num_frames=info.frames,
+            num_channels=info.channels,
+        )
+
+    def _ta_load(file, **kwargs):
+        data, sr = sf.read(file, dtype="float32", always_2d=True)
+        return torch.from_numpy(data.T.copy()), sr
+
+    def _ta_save(file, src, sample_rate, **kwargs):
+        arr = src.detach().cpu().numpy()
+        if arr.ndim == 2:
+            arr = arr.T
+        if arr.dtype == np.int16:
+            sf.write(file, arr, sample_rate, subtype="PCM_16")
+        else:
+            sf.write(file, arr, sample_rate)
+
+    torchaudio.info = _ta_info
+    torchaudio.load = _ta_load
+    torchaudio.save = _ta_save
 
 from df.enhance import enhance, init_df, load_audio, save_audio
 from moviepy import VideoFileClip, AudioFileClip
@@ -33,10 +75,13 @@ from moviepy import VideoFileClip, AudioFileClip
 class AudioProcessor:
     def __init__(self) -> None:
         self.video_extensions = {".mp4", ".mkv", ".mov", ".avi"}
-        self.audio_extensions = {".mp3", ".wav", ".flac", ".aac", ".ogg"}
+        self.audio_extensions = {".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".opus", ".wma"}
 
     def is_video_file(self, file_path: str) -> bool:
-        _, ext = os.path.splitext(file_path.lower())
+        lower = file_path.lower()
+        if lower.endswith(".m4a.mp4"):
+            return False
+        _, ext = os.path.splitext(lower)
         return ext in self.video_extensions
 
     def process_file(
@@ -139,7 +184,23 @@ class AudioProcessor:
 
     def _apply_deepfilternet(self, input_audio: str, output_audio: str, atten_lim_db: float, apply_postprocess: bool, post_filter: bool = False, audio_gain: float = 0.0, audio_format: str = "wav", audio_bitrate: str = "192k") -> None:
         model, df_state, _ = init_df(post_filter=post_filter)
-        audio, _ = load_audio(input_audio, sr=df_state.sr())
+        temp_decoded_wav = None
+        source_for_df = input_audio
+        if not input_audio.lower().endswith((".wav", ".flac", ".ogg")):
+            temp_decoded_wav = f"{input_audio}_decoded_in.wav"
+            ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+            subprocess.run(
+                [ffmpeg_path, "-y", "-i", input_audio, "-acodec", "pcm_s16le", "-ar", str(df_state.sr()), temp_decoded_wav],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            source_for_df = temp_decoded_wav
+        try:
+            audio, _ = load_audio(source_for_df, sr=df_state.sr())
+        finally:
+            if temp_decoded_wav and os.path.exists(temp_decoded_wav):
+                os.remove(temp_decoded_wav)
         enhanced_audio = enhance(model, df_state, audio, atten_lim_db=atten_lim_db)
         
         if apply_postprocess:
