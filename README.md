@@ -18,8 +18,9 @@ Unifica modelos de Inteligencia Artificial para el procesamiento de audio y vide
 * **Filtro Post-Procesamiento**: Opcion para supresiones adicionales de ruido acustico.
 * **Control de Ganancia Manual**: Deslizador de ganancia de voz (+0.0 dB a +10.0 dB) para mejorar audios de bajo volumen.
 * **Mejora Activa**: Filtro paso alto suave, realce de agudos en ~3000 Hz y normalizacion automatica de picos a -1 dB.
-* **Formatos de Salida**: Guardado y conversion a formatos WAV (sin perdida), MP3 (comprimido) y FLAC (alta fidelidad).
+* **Formatos de Salida**: Guardado y conversion a formatos WAV (sin perdida), MP3 (comprimido) y FLAC (alta fidelidad), con soporte de entrada para M4A, AAC, OGG, OPUS y WMA.
 * **Bitrate Ajustable**: Seleccion de bitrate (128k, 192k y 320k de estudio).
+* **Transcripcion Local con IA (Whisper)**: Extraccion de texto con marcas de tiempo mediante `faster-whisper` (CUDA/CPU), generando subtitulos `.srt` (listos para DaVinci Resolve) y resúmenes `.md` con puntos clave destacados.
 
 ### Inferencia y Mejora de Video
 * **Super Muestreo de Imagen**: Escalado x2 nativo mediante RealESRGAN, reconstruyendo detalles en la GPU.
